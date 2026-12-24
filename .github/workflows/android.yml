@@ -1,4 +1,3 @@
-
 name: Build MusicEditor APK
 
 on:
@@ -7,133 +6,67 @@ on:
     branches:
       - main
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Download repository
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 2. Setup Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
-      # 3. Setup Android SDK
+      - name: Check project structure
+        run: |
+          echo "Checking MusicEditor project..."
+          pwd
+          ls -la
+          echo "Searching for Android project files..."
+          find . -maxdepth 5 \( \
+            -name "AndroidManifest.xml" \
+            -o -name "build.gradle" \
+            -o -name "build.gradle.kts" \
+            -o -name "settings.gradle" \
+            -o -name "settings.gradle.kts" \
+          \) -print
+
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      # 4. Accept Android SDK licenses
-      - name: Accept Android SDK licenses
-        run: |
-          yes | sdkmanager --licenses || true
-
-      # 5. Install Android SDK components
       - name: Install Android SDK components
         run: |
-          sdkmanager "platforms;android-35" \
-                     "build-tools;35.0.0" \
-                     "platform-tools"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      # 6. Setup Gradle
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      # 7. Extract app.zip
-      - name: Extract app files
-        shell: bash
+      - name: Grant Gradle permissions
         run: |
-          set -e
-
-          if [ ! -f app.zip ]; then
-            echo "ERROR: app.zip not found!"
-            exit 1
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
           fi
 
-          echo "ZIP CONTENTS:"
-          unzip -l app.zip
-
-          mkdir -p app
-
-          if unzip -Z1 app.zip | grep -q '^app/'; then
-            unzip -o app.zip -d .
-          else
-            unzip -o app.zip -d app
-          fi
-
-          if [ -d app/app ]; then
-            cp -r app/app/. app/
-            rm -rf app/app
-          fi
-
-          echo "EXTRACTED FILES:"
-          find app -maxdepth 7 -type f | sort
-
-      # 8. Verify project structure
-      - name: Check project files
-        shell: bash
-        run: |
-          set -e
-
-          echo "Checking MusicEditor project..."
-
-          echo "ROOT FILES:"
-          ls -la
-
-          echo "APP FILES:"
-          ls -la app
-
-          test -f settings.gradle.kts
-          test -f build.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
-
-          echo "Checking Gradle settings..."
-          cat settings.gradle.kts
-
-          echo "Checking app configuration..."
-          cat app/build.gradle.kts
-
-          echo "Project files verified successfully!"
-
-      # 9. Check Gradle modules
-      - name: Check Gradle projects
-        run: |
-          gradle projects --stacktrace
-
-      # 10. Build APK
       - name: Build APK
         run: |
-          gradle --no-daemon --max-workers=2 :app:assembleDebug --stacktrace
-
-      # 11. Verify APK
-      - name: Verify APK
-        shell: bash
-        run: |
-          APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -s "$APK_PATH" ]; then
-            echo "ERROR: APK file not found or empty!"
-            find app/build/outputs -type f || true
+          if [ -f ./gradlew ]; then
+            ./gradlew --no-daemon --max-workers=2 assembleDebug
+          elif [ -f ./build.gradle ] || [ -f ./build.gradle.kts ]; then
+            gradle --no-daemon --max-workers=2 assembleDebug
+          else
+            echo "ERROR: Android Gradle project not found!"
             exit 1
           fi
 
-          echo "MusicEditor APK generated successfully!"
-          ls -lh "$APK_PATH"
+      - name: Find generated APK
+        run: |
+          echo "Searching for APK..."
+          find . -type f -name "*.apk" -print
 
-      # 12. Upload APK
-      - name: Upload APK
+      - name: Upload MusicEditor APK
         uses: actions/upload-artifact@v4
         with:
           name: MusicEditor-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            **/build/outputs/apk/debug/*.apk
           if-no-files-found: error
