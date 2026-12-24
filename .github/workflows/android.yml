@@ -51,22 +51,25 @@ jobs:
           fi
 
           mkdir -p extracted
-
           unzip -o app.zip -d extracted
 
           echo "ZIP CONTENTS:"
-          find extracted -maxdepth 6 -type f | head -200
+          find extracted -maxdepth 7 -type f
 
-          PROJECT_FILE=$(find extracted -type f \
-            \( -name "settings.gradle.kts" -o -name "settings.gradle" \) \
-            -print -quit)
+          APP_FILE=$(find extracted -type f \
+            -path "*/app/build.gradle.kts" -print -quit)
 
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Gradle settings file not found in ZIP!"
+          if [ -z "$APP_FILE" ]; then
+            APP_FILE=$(find extracted -type f \
+              -path "*/app/build.gradle" -print -quit)
+          fi
+
+          if [ -z "$APP_FILE" ]; then
+            echo "ERROR: App Gradle file not found!"
             exit 1
           fi
 
-          PROJECT_ROOT=$(dirname "$PROJECT_FILE")
+          PROJECT_ROOT=$(dirname "$(dirname "$APP_FILE")")
 
           echo "Project root: $PROJECT_ROOT"
 
@@ -74,19 +77,54 @@ jobs:
 
           rm -rf extracted
 
+      - name: Create missing Gradle files
+        shell: bash
+        run: |
+          set -e
+
+          if [ ! -f settings.gradle.kts ] && [ ! -f settings.gradle ]; then
+            cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+
+          rootProject.name = "MusicEditor"
+          include(":app")
+          EOF
+          fi
+
+          if [ ! -f build.gradle.kts ] && [ ! -f build.gradle ]; then
+            cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+          }
+          EOF
+          fi
+
+          echo "Gradle files ready!"
+
       - name: Check project files
         shell: bash
         run: |
+          set -e
+
           echo "Checking MusicEditor project..."
 
-          echo "ROOT:"
           ls -la
-
-          echo "APP:"
-          ls -la app || true
-
-          echo "PROJECT FILES:"
-          find . -maxdepth 6 -type f | sort | head -250
+          ls -la app
 
           test -f settings.gradle.kts -o -f settings.gradle
           test -f build.gradle.kts -o -f build.gradle
@@ -100,8 +138,10 @@ jobs:
           gradle --no-daemon --max-workers=2 assembleDebug
 
       - name: Verify APK
+        shell: bash
         run: |
-          APK_PATH=$(find . -type f -path "*/build/outputs/apk/debug/*.apk" | head -1)
+          APK_PATH=$(find app/build/outputs/apk/debug \
+            -type f -name "*.apk" -print -quit)
 
           if [ -z "$APK_PATH" ]; then
             echo "ERROR: APK file not found!"
@@ -115,5 +155,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MusicEditor-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
